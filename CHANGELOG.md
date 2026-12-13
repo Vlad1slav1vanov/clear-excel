@@ -3,6 +3,14 @@
 All notable changes to this project are documented in this file. The project
 follows [Semantic Versioning](https://semver.org/).
 
+## [1.0.8] - 2026-12-14
+
+### Changed
+
+- Update development tooling to oxfmt 0.81.0, oxlint 1.96.0, and
+  oxlint-tsgolint 7.0.2009.
+- Update the Node.js 22 type declarations to 22.20.8.
+
 ## [1.0.7] - 2026-11-30
 
 ### Changed
@@ -71,6 +79,7 @@ follows [Semantic Versioning](https://semver.org/).
 - Initial release with buffer and file APIs for sanitizing `.xls`, `.xlsx`,
   and `.xlsm` workbooks.
 
+[1.0.8]: https://www.npmjs.com/package/clear-excel/v/1.0.8
 [1.0.7]: https://www.npmjs.com/package/clear-excel/v/1.0.7
 [1.0.6]: https://www.npmjs.com/package/clear-excel/v/1.0.6
 [1.0.5]: https://www.npmjs.com/package/clear-excel/v/1.0.5

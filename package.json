@@ -68,9 +68,9 @@
   },
   "devDependencies": {
     "@e965/xlsx": "0.20.3",
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "exceljs": "^4.4.0",
-    "oxfmt": "^0.79.0",
+    "oxfmt": "^0.81.0",
     "oxlint": "^1.79.0",
     "oxlint-tsgolint": "^7.0.2001",
     "tsx": "^4.23.12",

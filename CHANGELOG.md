@@ -3,6 +3,14 @@
 All notable changes to this project are documented in this file. The project
 follows [Semantic Versioning](https://semver.org/).
 
+## [1.0.9] - 2026-12-19
+
+### Changed
+
+- Update development tooling to oxfmt 0.82.0, oxlint 1.97.0, and tsx 4.23.16.
+- Update `@types/node` to 26.6.12 for development. The minimum supported
+  runtime remains Node.js 22.
+
 ## [1.0.8] - 2026-12-14
 
 ### Changed

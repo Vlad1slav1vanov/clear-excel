@@ -3,6 +3,13 @@
 All notable changes to this project are documented in this file. The project
 follows [Semantic Versioning](https://semver.org/).
 
+## [1.0.10] - 2026-12-29
+
+### Changed
+
+- Update TypeScript to 7.1.2, oxfmt to 0.83.0, oxlint to 1.98.0, and
+  oxlint-tsgolint to 7.1.2000 for development.
+
 ## [1.0.9] - 2026-12-19
 
 ### Changed

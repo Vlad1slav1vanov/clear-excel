@@ -49,6 +49,26 @@ export async function createXlsx(worksheetCount = 1): Promise<Buffer> {
   return zip.generateAsync({ type: "nodebuffer" });
 }
 
+export async function encodeWorkbookXmlAsUtf16(
+  buffer: Buffer,
+  encoding: "UTF-16LE" | "UTF-16BE",
+): Promise<Buffer> {
+  const zip = await JSZip.loadAsync(buffer);
+  const isBigEndian = encoding === "UTF-16BE";
+  const bom = Buffer.from(isBigEndian ? [0xfe, 0xff] : [0xff, 0xfe]);
+  await Promise.all(
+    ["xl/workbook.xml", "xl/worksheets/sheet1.xml", "xl/styles.xml"].map(async (path) => {
+      const xml = await zip.file(path)?.async("string");
+      if (!xml) {
+        throw new Error(`Test workbook has no ${path} part`);
+      }
+      const bytes = Buffer.from(xml.replace(/encoding="UTF-8"/i, 'encoding="UTF-16"'), "utf16le");
+      zip.file(path, Buffer.concat([bom, isBigEndian ? bytes.swap16() : bytes]));
+    }),
+  );
+  return zip.generateAsync({ type: "nodebuffer" });
+}
+
 export function createXls(worksheetCount = 1): Buffer {
   const workbook = utils.book_new();
   for (let index = 0; index < worksheetCount; index += 1) {

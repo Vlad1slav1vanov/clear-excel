@@ -3,6 +3,12 @@
 All notable changes to this project are documented in this file. The project
 follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Lower the minimum Node.js version for the published ESM package to 16.0.0.
+
 ## [1.0.10] - 2026-12-29
 
 ### Changed

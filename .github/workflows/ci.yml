@@ -31,3 +31,43 @@ jobs:
 
       - name: Run tests and package checks
         run: pnpm run check
+
+  consumer:
+    name: Package on Node.js ${{ matrix.node-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["16.0.0", "16.20.2", "18.x", "20.x", "26.x"]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up consumer Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node-version }}
+          package-manager-cache: false
+
+      - name: Record consumer Node.js executable
+        id: consumer
+        run: node -p '"executable=" + process.execPath' >> "$GITHUB_OUTPUT"
+
+      - name: Set up pnpm and Node.js for the build
+        uses: pnpm/setup@v3
+        with:
+          runtime: node@24
+          cache: true
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and verify the npm package
+        env:
+          CONSUMER_NODE: ${{ steps.consumer.outputs.executable }}
+        run: |
+          node --version
+          "$CONSUMER_NODE" --version
+          pnpm run build
+          pnpm run test:package "$CONSUMER_NODE"

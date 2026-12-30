@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import * as CFB from "cfb";
@@ -14,11 +14,13 @@ import {
   createXls,
   createXlsm,
   createXlsx,
+  encodeWorkbookXmlAsUtf16,
 } from "../test/fixtures/workbook.js";
 
 interface RunOptions {
   capture?: boolean;
   cwd?: string;
+  env?: NodeJS.ProcessEnv;
 }
 
 interface PackFile {
@@ -32,16 +34,19 @@ interface PackResult {
 
 const projectDirectory = fileURLToPath(new URL("..", import.meta.url));
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "clear-excel-package-"));
+const consumerNode = resolve(process.argv[2] ?? process.execPath);
 const pnpmCommand = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const childEnvironment: NodeJS.ProcessEnv = { ...process.env };
 delete childEnvironment.npm_config_dry_run;
 delete childEnvironment.NPM_CONFIG_DRY_RUN;
+const consumerEnvironment = { ...childEnvironment };
+delete consumerEnvironment.NODE_OPTIONS;
 
 function run(command: string, args: readonly string[], options: RunOptions = {}): string {
   return execFileSync(command, args, {
     cwd: options.cwd ?? projectDirectory,
     encoding: "utf8",
-    env: childEnvironment,
+    env: options.env ?? childEnvironment,
     stdio: options.capture ? "pipe" : "inherit",
   });
 }
@@ -78,10 +83,13 @@ function writeTypeConsumer(): void {
       "const supported: boolean = isExcelFilename(`input.${format}`);",
       "const bufferResult: Promise<Buffer> = sanitizeExcel(Buffer.alloc(0), options);",
       'const fileResult: Promise<void> = sanitizeExcelFile("input.xlsx", "output.xlsx");',
-      'const errorCode: string = new ExcelSanitizationError("ERR_INVALID_ARGUMENT", "message").code;',
+      'const error = new ExcelSanitizationError("ERR_INVALID_ARGUMENT", "message");',
+      "const errorCode: string = error.code;",
+      "const cause: unknown = error.cause;",
       "void bufferResult;",
       "void fileResult;",
       "void errorCode;",
+      "void cause;",
       "void supported;",
       "",
     ].join("\n"),
@@ -95,7 +103,8 @@ function writeTypeConsumer(): void {
           moduleResolution: "NodeNext",
           noEmit: true,
           strict: true,
-          target: "ES2022",
+          target: "ES2021",
+          lib: ["ES2021"],
           types: ["node"],
         },
         include: ["consumer.mts"],
@@ -106,62 +115,95 @@ function writeTypeConsumer(): void {
   );
 }
 
-async function writeRuntimeConsumer(): Promise<void> {
+async function writeRuntimeConsumer(): Promise<string[]> {
+  const xlsx = await createXlsx();
   const fixtures = [
-    { format: "xls", contents: addXlsCompoundStorages(createXls()) },
-    { format: "xlsx", contents: await createXlsx() },
-    { format: "xlsm", contents: await createXlsm() },
+    { name: "input.xls", contents: addXlsCompoundStorages(createXls()) },
+    { name: "input.xlsx", contents: xlsx },
+    { name: "input.xlsm", contents: await createXlsm() },
+    { name: "utf16le.xlsx", contents: await encodeWorkbookXmlAsUtf16(xlsx, "UTF-16LE") },
+    { name: "utf16be.xlsx", contents: await encodeWorkbookXmlAsUtf16(xlsx, "UTF-16BE") },
   ];
   for (const fixture of fixtures) {
-    writeFileSync(join(temporaryDirectory, `input.${fixture.format}`), fixture.contents);
+    writeFileSync(join(temporaryDirectory, fixture.name), fixture.contents);
   }
+  const fixtureNames = fixtures.map((fixture) => fixture.name);
   writeFileSync(
     join(temporaryDirectory, "consumer.mjs"),
     [
       'import assert from "node:assert/strict";',
       'import { readFile, writeFile } from "node:fs/promises";',
       'import { sanitizeExcel, sanitizeExcelFile, isExcelFilename, ExcelSanitizationError, DEFAULT_LIMITS } from "clear-excel";',
+      "console.log(`Verifying the installed package on Node.js ${process.version}`);",
       'assert.ok(isExcelFilename("input.xlsm"));',
       'assert.equal(typeof ExcelSanitizationError, "function");',
       "assert.equal(DEFAULT_LIMITS.maxEntryCount, 10000);",
-      'await Promise.all(["xls", "xlsx", "xlsm"].map(async (format) => {',
-      "  const inputPath = `input.${format}`;",
-      "  const outputPath = `file.${format}`;",
+      'const cause = new Error("original cause");',
+      'const errorWithCause = new ExcelSanitizationError("ERR_INVALID_XLSX", "message", { cause });',
+      "assert.equal(errorWithCause.cause, cause);",
+      'assert.deepEqual(Object.getOwnPropertyDescriptor(errorWithCause, "cause"), {',
+      "  value: cause, writable: true, enumerable: false, configurable: true,",
+      "});",
+      'const errorWithoutCause = new ExcelSanitizationError("ERR_INVALID_XLSX", "message");',
+      'assert.equal(Object.getOwnPropertyDescriptor(errorWithoutCause, "cause"), undefined);',
+      'await assert.rejects(() => sanitizeExcel(Buffer.from("invalid workbook")), (error) => {',
+      "  assert.ok(error instanceof ExcelSanitizationError);",
+      '  assert.equal(error.code, "ERR_INVALID_XLSX");',
+      "  assert.ok(error.cause instanceof Error);",
+      "  return true;",
+      "});",
+      'const xlsx = await readFile("input.xlsx");',
+      "await assert.rejects(() => sanitizeExcel(xlsx, { limits: { maxEntryCount: 1 } }), (error) => {",
+      "  assert.ok(error instanceof ExcelSanitizationError);",
+      '  assert.equal(error.code, "ERR_LIMIT_EXCEEDED");',
+      '  assert.equal(error.details?.limit, "maxEntryCount");',
+      "  assert.equal(error.details?.configured, 1);",
+      "  assert.ok(error.details?.actual > 1);",
+      "  return true;",
+      "});",
+      `await Promise.all(${JSON.stringify(fixtureNames)}.map(async (inputPath) => {`,
+      "  const outputPath = `file.${inputPath}`;",
       "  const input = await readFile(inputPath);",
       "  const original = Buffer.from(input);",
       "  const output = await sanitizeExcel(input);",
       "  assert.ok(Buffer.isBuffer(output) && output.length > 0);",
       "  assert.deepEqual(input, original);",
       "  assert.notDeepEqual(output, original);",
-      "  await writeFile(`buffer.${format}`, output);",
+      "  await writeFile(`buffer.${inputPath}`, output);",
       "  await sanitizeExcelFile(inputPath, outputPath);",
       '  await assert.rejects(sanitizeExcelFile(inputPath, outputPath), { code: "ERR_OUTPUT_EXISTS" });',
+      '  await writeFile(outputPath, "previous output");',
       "  await sanitizeExcelFile(inputPath, outputPath, { overwrite: true });",
       "  assert.deepEqual(await readFile(inputPath), original);",
       "}));",
       "",
     ].join("\n"),
   );
+  return fixtureNames;
 }
 
-async function verifySanitizedOutput(format: string, api: string): Promise<void> {
-  const output = readFileSync(join(temporaryDirectory, `${api}.${format}`));
+async function verifySanitizedOutput(fixtureName: string, api: string): Promise<void> {
+  const outputName = `${api}.${fixtureName}`;
+  const output = readFileSync(join(temporaryDirectory, outputName));
   const workbook = readSpreadsheet(output, { type: "buffer" });
   const worksheet = workbook.Sheets["Sheet 1"];
-  assert.equal(worksheet?.A1?.v, "kept value", `${api} ${format}: cell value`);
-  assert.equal(worksheet?.E1?.c, undefined, `${api} ${format}: comment removed`);
-  assert.equal(worksheet?.A1?.c, undefined, `${api} ${format}: legacy comment removed`);
-  assert.equal(worksheet?.["!merges"]?.length, 1, `${api} ${format}: merged cells`);
+  assert.equal(worksheet?.A1?.v, "kept value", `${outputName}: cell value`);
+  assert.equal(worksheet?.E1?.c, undefined, `${outputName}: comment removed`);
+  assert.equal(worksheet?.A1?.c, undefined, `${outputName}: legacy comment removed`);
+  assert.equal(worksheet?.["!merges"]?.length, 1, `${outputName}: merged cells`);
 
-  if (format === "xls") {
+  if (fixtureName.endsWith(".xls")) {
     const container = CFB.read(output, { type: "buffer" });
-    assert.ok(container.FullPaths.some((path) => path.includes("_VBA_PROJECT_CUR/VBA/dir")));
+    assert.equal(
+      Buffer.from(CFB.find(container, "R/_VBA_PROJECT_CUR/VBA/dir")?.content ?? []).toString(),
+      "legacy VBA project fixture",
+    );
     assert.ok(!container.FullPaths.some((path) => path.includes("ObjectPool/")));
     return;
   }
 
-  assert.equal(worksheet?.B1?.f, "SUM(A2:A3)", `${api} ${format}: formula`);
-  assert.equal(worksheet?.B1?.v, 3, `${api} ${format}: cached formula result`);
+  assert.equal(worksheet?.B1?.f, "SUM(A2:A3)", `${outputName}: formula`);
+  assert.equal(worksheet?.B1?.v, 3, `${outputName}: cached formula result`);
   const zip = await JSZip.loadAsync(output);
   assert.ok(
     !Object.values(zip.files).some(
@@ -169,9 +211,9 @@ async function verifySanitizedOutput(format: string, api: string): Promise<void>
         !file.dir &&
         /^xl\/(?:drawings|media|embeddings)\/|^xl\/comments[^/]*\.xml$/.test(file.name),
     ),
-    `${api} ${format}: drawing and comment parts removed`,
+    `${outputName}: drawing and comment parts removed`,
   );
-  if (format === "xlsm") {
+  if (fixtureName.endsWith(".xlsm")) {
     assert.equal(await zip.file("xl/vbaProject.bin")?.async("string"), "test VBA project");
   }
 }
@@ -226,20 +268,26 @@ try {
     join(temporaryDirectory, "package.json"),
     `${JSON.stringify({ private: true, type: "module", packageManager: projectPackage.packageManager }, undefined, 2)}\n`,
   );
-  run(
-    pnpmCommand,
-    ["add", "--ignore-scripts", "--save-exact", tarballPath, "@types/node@22", "typescript@7"],
-    { cwd: temporaryDirectory },
+  run(pnpmCommand, ["add", "--ignore-scripts", "--save-exact", tarballPath], {
+    cwd: temporaryDirectory,
+  });
+  const installedPackage: unknown = JSON.parse(
+    readFileSync(join(temporaryDirectory, "node_modules/clear-excel/package.json"), "utf8"),
   );
+  assert.ok(isRecord(installedPackage) && isRecord(installedPackage.engines));
+  assert.equal(installedPackage.engines.node, ">=16");
 
-  await writeRuntimeConsumer();
-  run(process.execPath, ["consumer.mjs"], { cwd: temporaryDirectory });
+  const fixtureNames = await writeRuntimeConsumer();
+  run(consumerNode, ["consumer.mjs"], { cwd: temporaryDirectory, env: consumerEnvironment });
   await Promise.all(
-    ["xls", "xlsx", "xlsm"].flatMap((format) =>
-      ["buffer", "file"].map((api) => verifySanitizedOutput(format, api)),
+    fixtureNames.flatMap((name) =>
+      ["buffer", "file"].map((api) => verifySanitizedOutput(name, api)),
     ),
   );
 
+  run(pnpmCommand, ["add", "--ignore-scripts", "--save-exact", "@types/node@22", "typescript@7"], {
+    cwd: temporaryDirectory,
+  });
   writeTypeConsumer();
   run(
     process.execPath,

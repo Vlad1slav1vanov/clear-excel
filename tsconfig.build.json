@@ -3,10 +3,13 @@
   "compilerOptions": {
     "declaration": true,
     "inlineSources": true,
+    "lib": ["ES2021"],
     "noEmit": false,
     "outDir": "dist",
     "rootDir": "src",
-    "sourceMap": true
+    "sourceMap": true,
+    "target": "ES2021",
+    "useDefineForClassFields": true
   },
   "include": ["src/**/*.ts"]
 }

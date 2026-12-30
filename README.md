@@ -11,7 +11,8 @@ and used styles are preserved. Unused styles are also removed from `.xlsx` and
 npm install clear-excel
 ```
 
-Requires Node.js 22 or newer. ESM only; TypeScript declarations are included.
+Requires Node.js 16.0.0 or newer. The package uses ESM and includes TypeScript
+declarations.
 
 ## Usage
 

@@ -5,23 +5,14 @@ import ExcelJS from "exceljs";
 import JSZip from "jszip";
 
 import { sanitizeExcel } from "../src/index.js";
-import { createXlsx } from "./fixtures/workbook.js";
+import { createXlsx, encodeWorkbookXmlAsUtf16 } from "./fixtures/workbook.js";
 import { expectError, toArrayBuffer } from "./helpers.js";
 
 for (const encoding of ["UTF-16LE", "UTF-16BE"] as const) {
   test(`preserves worksheet values and styles from ${encoding} XML`, async () => {
-    const zip = await JSZip.loadAsync(await createXlsx());
-    await Promise.all(
-      ["xl/workbook.xml", "xl/worksheets/sheet1.xml", "xl/styles.xml"].map(async (path) => {
-        const xml = await zip.file(path)?.async("string");
-        assert.ok(xml);
-        const bytes = Buffer.from(xml.replace(/encoding="UTF-8"/i, 'encoding="UTF-16"'), "utf16le");
-        const encoded = encoding === "UTF-16BE" ? bytes.swap16() : bytes;
-        const bom = encoding === "UTF-16BE" ? Buffer.from([0xfe, 0xff]) : Buffer.from([0xff, 0xfe]);
-        zip.file(path, Buffer.concat([bom, encoded]));
-      }),
+    const output = await sanitizeExcel(
+      await encodeWorkbookXmlAsUtf16(await createXlsx(), encoding),
     );
-    const output = await sanitizeExcel(await zip.generateAsync({ type: "nodebuffer" }));
     const cleaned = new ExcelJS.Workbook();
     await cleaned.xlsx.load(toArrayBuffer(output));
     const sheet = cleaned.getWorksheet(1);

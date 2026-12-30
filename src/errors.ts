@@ -39,6 +39,7 @@ const ERROR_MESSAGES: Readonly<Record<ExcelSanitizationErrorCode, string>> = Obj
 
 export class ExcelSanitizationError extends Error {
   override readonly name = "ExcelSanitizationError";
+  declare cause?: unknown;
   readonly code: ExcelSanitizationErrorCode;
   readonly details?: Readonly<Record<string, unknown>>;
 
@@ -47,7 +48,16 @@ export class ExcelSanitizationError extends Error {
     message: string,
     options: ExcelSanitizationErrorOptions = {},
   ) {
-    super(message, options.cause === undefined ? undefined : { cause: options.cause });
+    super(message);
+    const { cause } = options;
+    if (cause !== undefined) {
+      Object.defineProperty(this, "cause", {
+        value: cause,
+        configurable: true,
+        writable: true,
+        enumerable: false,
+      });
+    }
     this.code = code;
     if (options.details !== undefined) {
       this.details = Object.freeze({ ...options.details });

@@ -163,7 +163,8 @@ function* scanXml(xml: string): Generator<{ element: XmlElement; opening: boolea
         body.slice(name.length).replace(/\/\s*$/, ""),
         start + 1 + name.length,
       );
-      const inherited = stack.at(-1)?.namespaces ?? new Map([["xml", XML_NAMESPACE]]);
+      const parent = stack[stack.length - 1];
+      const inherited = parent?.namespaces ?? new Map([["xml", XML_NAMESPACE]]);
       const declarations = attributes.filter(
         (attribute) => attribute.name === "xmlns" || attribute.name.startsWith("xmlns:"),
       );
@@ -197,14 +198,14 @@ function* scanXml(xml: string): Generator<{ element: XmlElement; opening: boolea
       }
       const element: XmlElement = {
         name,
-        localName: name.split(":").at(-1) ?? name,
+        localName: name.slice(name.lastIndexOf(":") + 1),
         namespaceUri: resolveNamespace(name, namespaces, true),
         attributes,
         start,
         openingEnd: end,
         closingStart: end,
         end,
-        parent: stack.at(-1)?.element,
+        parent: parent?.element,
       };
       yield { element, opening: true };
       if (selfClosing) {
@@ -215,8 +216,9 @@ function* scanXml(xml: string): Generator<{ element: XmlElement; opening: boolea
     }
     position = end;
   }
-  if (stack.length > 0) {
-    throw new Error(`Unclosed XML element: ${stack.at(-1)?.element.name}`);
+  const unclosed = stack[stack.length - 1];
+  if (unclosed) {
+    throw new Error(`Unclosed XML element: ${unclosed.element.name}`);
   }
 }
 
@@ -270,7 +272,7 @@ function parseAttributes(xml: string, offset: number): XmlAttribute[] {
     }
     attributes.push({
       name,
-      localName: name.split(":").at(-1) ?? name,
+      localName: name.slice(name.lastIndexOf(":") + 1),
       namespaceUri: "",
       value: decodeXml(xml.slice(valueStart, valueEnd)),
       valueStart: offset + valueStart,
